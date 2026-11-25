@@ -80,5 +80,16 @@ class ScanTests(unittest.TestCase):
         self.assertEqual([(t.name, t.value) for t in scan(s)], [("Msg", "42")])
         self.assertEqual(render_plain(s), prefix)
         self.assertEqual("".join(v for _, v in split(s)), s)
+    def test_large_flat_stream_and_nested_tail(self):
+        # Large streams should be processed without rescanning prior openers.
+        flat = "[Msg\u26db{42}]" * 4000
+        nested = "[Nest\u26db{[State\u26db{X}]}]"
+        s = flat + nested + "[Ctx\u26db{last}]"
+        tags = scan(s)
+        self.assertEqual(len(tags), 4001)
+        self.assertEqual(tags[-1].value, "last")
+        self.assertEqual(render_plain(s), nested)
+        self.assertEqual("".join(v for _, v in split(s)), s)
+
 if __name__ == "__main__":
     unittest.main()
