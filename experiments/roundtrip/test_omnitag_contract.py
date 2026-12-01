@@ -97,6 +97,30 @@ class OmniTagContract(unittest.TestCase):
         src = "⟦" * 12 + "[Msg⛛{1}]" + "⟧" * 12
         self.assertEqual(omnitag.canonicalize(src), src)
 
+    def test_nested_opaque_payload_delimiters_roundtrip(self):
+        for payload in ("❰⟧❱", "❰⟦❱", "[Msg⛛{⟧}]", "⚡{⟦}",
+                        "▲[⟧]", "⦿⦾⟦⦾⦿"):
+            with self.subTest(payload=payload):
+                src = "⟦" + payload + "⟧"
+                doc = omnitag.parse(src)
+                self.assertEqual(len(doc.elements), 1)
+                self.assertEqual(len(doc.elements[0].sequence), 1)
+                self.assertEqual(omnitag.serialize(doc), src)
+
+    def test_nested_error_offset_is_absolute(self):
+        src = "prefix ⟦[Msg⛛{unclosed]⟧"
+        with self.assertRaises(omnitag.ParseError) as cm:
+            omnitag.parse(src)
+        self.assertEqual(cm.exception.code, "UNTERMINATED_TAG_BODY")
+        self.assertEqual(cm.exception.offset, src.index("["))
+
+    def test_nested_opaque_close_does_not_hide_unclosed_container(self):
+        src = "⟦❰⟧❱"
+        with self.assertRaises(omnitag.ParseError) as cm:
+            omnitag.parse(src)
+        self.assertEqual(cm.exception.code, "UNTERMINATED_NESTED")
+        self.assertEqual(cm.exception.offset, 0)
+
     def test_file_cli_requires_a_path(self):
         run = subprocess.run([sys.executable, str(Path(omnitag.__file__)), "--file"],
                              capture_output=True, text=True, timeout=10)
