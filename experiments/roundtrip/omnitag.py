@@ -149,11 +149,14 @@ def parse(s: str) -> Document:
     return Document(elements=elements, warnings=warnings)
 
 def _parse_sequence(
-    s: str, pos: int, *, nest_depth: int = 0, starts: Optional[list[int]] = None
+    s: str, pos: int, *, nest_depth: int = 0, starts: Optional[list[int]] = None,
+    stop_at_close: bool = False,
 ) -> tuple[list, int]:
     elements = []
     n = len(s)
     while pos < n:
+        if stop_at_close and s[pos] == NEST_CLOSE:
+            break
         if starts is not None:
             starts.append(pos)  # original input offset; NFC may shorten codepoint count
         el, new_pos = _parse_element(s, pos, nest_depth)
@@ -182,18 +185,14 @@ def _parse_element(s: str, i: int, nest_depth: int = 0) -> tuple[Element, int]:
     if c == NEST_OPEN:
         if nest_depth >= MAX_NEST_DEPTH:
             raise ParseError("NESTING_TOO_DEEP", i, f"maximum nesting depth is {MAX_NEST_DEPTH}")
-        d, j = 1, i + 1
-        while j < n and d > 0:
-            if s[j] == NEST_OPEN:
-                d += 1
-            elif s[j] == NEST_CLOSE:
-                d -= 1
-            j += 1
-        if d > 0:
+        # Parse children on the original cursor. Opaque elements consume their
+        # own delimiters, so literal or tag payload glyphs cannot close a nest.
+        seq, end = _parse_sequence(
+            s, i + 1, nest_depth=nest_depth + 1, stop_at_close=True
+        )
+        if end >= n:
             raise ParseError("UNTERMINATED_NESTED", i, "nested opened but never closed")
-        inner = s[i + 1:j - 1]
-        seq, _ = _parse_sequence(inner, 0, nest_depth=nest_depth + 1)
-        return Nested(sequence=seq), j
+        return Nested(sequence=seq), end + 1
 
     # 3. Media ⦿⦾kind⦾⦿
     if c == MEDIA_OUTER and i + 1 < n and s[i + 1] == MEDIA_INNER:
